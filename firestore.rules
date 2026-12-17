@@ -1,0 +1,733 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isPrimaryAdminEmail() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'ravipanoure742@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdminEmail()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidAdminRecord(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && data.uid == adminId
+        && isBoundedString(data.email, 3, 200)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'accountStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'role', 'state', 'city',
+          'pincode', 'language', 'favorites', 'accountStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isBoundedString(data.fullName, 1, 120)
+        && isBoundedString(data.email, 3, 200)
+        && (!('phone' in data) || isBoundedString(data.phone, 0, 20))
+        && data.role in ['customer', 'vendor', 'admin']
+        && (!('state' in data) || isBoundedString(data.state, 0, 80))
+        && (!('city' in data) || isBoundedString(data.city, 0, 80))
+        && (!('pincode' in data) || isBoundedString(data.pincode, 0, 10))
+        && (!('language' in data) || isBoundedString(data.language, 0, 10))
+        && (!('favorites' in data) || isBoundedStringList(data.favorites, 50))
+        && data.accountStatus in ['active', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendorListing(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'businessName', 'vendorType', 'categorySlug',
+          'state', 'city', 'pincode', 'description', 'experienceYears',
+          'startingPrice', 'availabilityStatus', 'approvalStatus', 'accountStatus',
+          'isVerified', 'isFeatured', 'isSponsored', 'planSlug', 'ratingAvg',
+          'reviewCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'businessName', 'vendorType', 'categorySlug',
+          'state', 'city', 'pincode', 'serviceAreas', 'serviceRadiusKm',
+          'description', 'experienceYears', 'startingPrice', 'services',
+          'portfolioImages', 'availabilityStatus', 'approvalStatus', 'accountStatus',
+          'isVerified', 'isFeatured', 'isSponsored', 'planSlug', 'ratingAvg',
+          'reviewCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.fullName, 2, 120)
+        && isBoundedString(data.businessName, 2, 160)
+        && isBoundedString(data.vendorType, 2, 80)
+        && isBoundedString(data.categorySlug, 2, 80)
+        && isBoundedString(data.state, 2, 80)
+        && isBoundedString(data.city, 1, 80)
+        && isBoundedString(data.pincode, 6, 10)
+        && (!('serviceAreas' in data) || isBoundedStringList(data.serviceAreas, 20))
+        && (!('serviceRadiusKm' in data) || (data.serviceRadiusKm is number && data.serviceRadiusKm >= 1 && data.serviceRadiusKm <= 2000))
+        && isBoundedString(data.description, 5, 2000)
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80
+        && data.startingPrice is number && data.startingPrice >= 0 && data.startingPrice <= 100000000
+        && (!('services' in data) || isBoundedStringList(data.services, 25))
+        && (!('portfolioImages' in data) || isBoundedStringList(data.portfolioImages, 15))
+        && data.availabilityStatus in ['available', 'limited', 'booked']
+        && data.approvalStatus in ['pending', 'approved', 'rejected']
+        && data.accountStatus in ['active', 'suspended']
+        && data.isVerified is bool
+        && data.isFeatured is bool
+        && data.isSponsored is bool
+        && data.planSlug in ['free', 'basic', 'premium', 'business']
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.reviewCount is number && data.reviewCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendorPrivate(data) {
+      return data.keys().hasAll(['ownerId', 'mobile', 'email', 'completeAddress', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'mobile', 'email', 'completeAddress',
+          'businessDocumentUrl', 'documentType', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.mobile, 7, 20)
+        && isBoundedString(data.email, 3, 200)
+        && isBoundedString(data.completeAddress, 3, 500)
+        && (!('businessDocumentUrl' in data) || isBoundedString(data.businessDocumentUrl, 0, 150000))
+        && (!('documentType' in data) || isBoundedString(data.documentType, 0, 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'customerId', 'customerName', 'customerPhone', 'vendorId', 'vendorOwnerId',
+          'vendorName', 'categorySlug', 'eventType', 'eventDate', 'eventState',
+          'eventCity', 'eventPincode', 'guestCount', 'budgetAmount', 'quotedAmount',
+          'commissionRate', 'commissionAmount', 'status', 'invoiceNumber',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerName', 'customerPhone', 'customerEmail', 'vendorId',
+          'vendorOwnerId', 'vendorName', 'categorySlug', 'eventType', 'eventDate',
+          'eventState', 'eventCity', 'eventPincode', 'eventAddress', 'guestCount',
+          'budgetAmount', 'quotedAmount', 'commissionRate', 'commissionAmount',
+          'status', 'notes', 'vendorNotes', 'cancellationReason', 'invoiceNumber',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.customerId)
+        && isBoundedString(data.customerName, 2, 120)
+        && isBoundedString(data.customerPhone, 7, 20)
+        && (!('customerEmail' in data) || isBoundedString(data.customerEmail, 0, 200))
+        && isValidId(data.vendorId)
+        && isValidId(data.vendorOwnerId)
+        && isBoundedString(data.vendorName, 2, 160)
+        && isBoundedString(data.categorySlug, 2, 80)
+        && isBoundedString(data.eventType, 2, 100)
+        && isBoundedString(data.eventDate, 4, 30)
+        && isBoundedString(data.eventState, 2, 80)
+        && isBoundedString(data.eventCity, 1, 80)
+        && isBoundedString(data.eventPincode, 0, 10)
+        && (!('eventAddress' in data) || isBoundedString(data.eventAddress, 0, 400))
+        && data.guestCount is number && data.guestCount >= 1 && data.guestCount <= 100000
+        && data.budgetAmount is number && data.budgetAmount >= 0 && data.budgetAmount <= 100000000
+        && data.quotedAmount is number && data.quotedAmount >= 0 && data.quotedAmount <= 100000000
+        && data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50
+        && data.commissionAmount is number && data.commissionAmount >= 0
+        && data.status in [
+          'new_request', 'quotation_sent', 'awaiting_confirmation',
+          'confirmed', 'in_progress', 'completed', 'cancelled'
+        ]
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 1500))
+        && (!('vendorNotes' in data) || isBoundedString(data.vendorNotes, 0, 1500))
+        && (!('cancellationReason' in data) || isBoundedString(data.cancellationReason, 0, 500))
+        && isBoundedString(data.invoiceNumber, 4, 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+          'customerId', 'customerName', 'customerPhone', 'vendorId',
+          'vendorOwnerId', 'vendorName', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerName', 'customerPhone', 'vendorId',
+          'vendorOwnerId', 'vendorName', 'eventDate', 'eventCity',
+          'message', 'vendorReply', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.customerId)
+        && isBoundedString(data.customerName, 2, 120)
+        && isBoundedString(data.customerPhone, 7, 20)
+        && isValidId(data.vendorId)
+        && isValidId(data.vendorOwnerId)
+        && isBoundedString(data.vendorName, 2, 160)
+        && (!('eventDate' in data) || isBoundedString(data.eventDate, 0, 30))
+        && (!('eventCity' in data) || isBoundedString(data.eventCity, 0, 80))
+        && isBoundedString(data.message, 2, 1500)
+        && (!('vendorReply' in data) || isBoundedString(data.vendorReply, 0, 1500))
+        && data.status in ['open', 'replied', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'customerId', 'customerName', 'vendorId', 'bookingId',
+          'rating', 'comment', 'isPublished', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerName', 'vendorId', 'bookingId',
+          'rating', 'comment', 'isPublished', 'createdAt'
+        ])
+        && isValidId(data.customerId)
+        && isBoundedString(data.customerName, 2, 120)
+        && isValidId(data.vendorId)
+        && isValidId(data.bookingId)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && isBoundedString(data.comment, 2, 1200)
+        && data.isPublished is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'purpose', 'billingCycle', 'amount',
+          'currency', 'method', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'vendorId', 'purpose', 'planSlug', 'billingCycle',
+          'bookingId', 'amount', 'currency', 'method', 'upiId', 'transactionRef',
+          'screenshotUrl', 'razorpayOrderId', 'razorpayPaymentId', 'status',
+          'adminNote', 'verifiedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isBoundedString(data.userName, 1, 120)
+        && (!('vendorId' in data) || isBoundedString(data.vendorId, 0, 128))
+        && data.purpose in ['subscription', 'booking_advance', 'featured_promotion', 'sponsored_listing', 'lead_pack']
+        && (!('planSlug' in data) || isBoundedString(data.planSlug, 0, 40))
+        && data.billingCycle in ['monthly', 'yearly', 'one_time']
+        && (!('bookingId' in data) || isBoundedString(data.bookingId, 0, 128))
+        && data.amount is number && data.amount >= 1 && data.amount <= 10000000
+        && data.currency == 'INR'
+        && data.method in ['manual_upi', 'razorpay']
+        && (!('upiId' in data) || isBoundedString(data.upiId, 0, 100))
+        && (!('transactionRef' in data) || isBoundedString(data.transactionRef, 0, 120))
+        && (!('screenshotUrl' in data) || isBoundedString(data.screenshotUrl, 0, 150000))
+        && (!('razorpayOrderId' in data) || isBoundedString(data.razorpayOrderId, 0, 120))
+        && (!('razorpayPaymentId' in data) || isBoundedString(data.razorpayPaymentId, 0, 120))
+        && data.status in ['pending', 'under_verification', 'successful', 'failed', 'rejected', 'refunded']
+        && (!('adminNote' in data) || isBoundedString(data.adminNote, 0, 500))
+        && (!('verifiedBy' in data) || isBoundedString(data.verifiedBy, 0, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll([
+          'vendorId', 'vendorOwnerId', 'planSlug', 'planName', 'billingCycle',
+          'amountPaid', 'status', 'startDate', 'expiryDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'vendorId', 'vendorOwnerId', 'planSlug', 'planName', 'billingCycle',
+          'amountPaid', 'paymentId', 'status', 'startDate', 'expiryDate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.vendorId)
+        && isValidId(data.vendorOwnerId)
+        && data.planSlug in ['free', 'basic', 'premium', 'business']
+        && isBoundedString(data.planName, 2, 80)
+        && data.billingCycle in ['monthly', 'yearly', 'lifetime']
+        && data.amountPaid is number && data.amountPaid >= 0
+        && (!('paymentId' in data) || isBoundedString(data.paymentId, 0, 128))
+        && data.status in ['pending', 'active', 'expired', 'cancelled']
+        && isBoundedString(data.startDate, 4, 40)
+        && isBoundedString(data.expiryDate, 4, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll([
+          'slug', 'name', 'monthlyPrice', 'yearlyPrice', 'priceConfigured',
+          'maxServices', 'maxPhotos', 'isActive', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'name', 'tagline', 'monthlyPrice', 'yearlyPrice',
+          'priceConfigured', 'maxServices', 'maxPhotos', 'searchPriority',
+          'featuredBadge', 'analyticsAccess', 'prioritySupport', 'features',
+          'isActive', 'updatedAt'
+        ])
+        && data.slug in ['free', 'basic', 'premium', 'business']
+        && isBoundedString(data.name, 2, 80)
+        && (!('tagline' in data) || isBoundedString(data.tagline, 0, 200))
+        && data.monthlyPrice is number && data.monthlyPrice >= 0
+        && data.yearlyPrice is number && data.yearlyPrice >= 0
+        && data.priceConfigured is bool
+        && data.maxServices is number && data.maxServices >= 1 && data.maxServices <= 25
+        && data.maxPhotos is number && data.maxPhotos >= 1 && data.maxPhotos <= 15
+        && (!('searchPriority' in data) || data.searchPriority is number)
+        && (!('featuredBadge' in data) || data.featuredBadge is bool)
+        && (!('analyticsAccess' in data) || data.analyticsAccess is bool)
+        && (!('prioritySupport' in data) || data.prioritySupport is bool)
+        && (!('features' in data) || isBoundedStringList(data.features, 15))
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['key', 'updatedAt'])
+        && data.keys().hasOnly([
+          'key', 'supportPhone', 'supportEmail', 'upiId', 'upiName',
+          'phonePeQrUrl', 'commissionEnabled', 'defaultCommissionRate',
+          'categoryCommissions', 'paidLeadsEnabled', 'featuredPromoPrice',
+          'sponsoredListingPrice', 'cancellationPolicySummary',
+          'refundPolicySummary', 'customCategories', 'customCities', 'updatedAt'
+        ])
+        && isBoundedString(data.key, 1, 80)
+        && (!('supportPhone' in data) || isBoundedString(data.supportPhone, 0, 20))
+        && (!('supportEmail' in data) || isBoundedString(data.supportEmail, 0, 200))
+        && (!('upiId' in data) || isBoundedString(data.upiId, 0, 100))
+        && (!('upiName' in data) || isBoundedString(data.upiName, 0, 120))
+        && (!('phonePeQrUrl' in data) || isBoundedString(data.phonePeQrUrl, 0, 150000))
+        && (!('commissionEnabled' in data) || data.commissionEnabled is bool)
+        && (!('defaultCommissionRate' in data) || (data.defaultCommissionRate is number && data.defaultCommissionRate >= 0 && data.defaultCommissionRate <= 50))
+        && (!('paidLeadsEnabled' in data) || data.paidLeadsEnabled is bool)
+        && (!('featuredPromoPrice' in data) || (data.featuredPromoPrice is number && data.featuredPromoPrice >= 0))
+        && (!('sponsoredListingPrice' in data) || (data.sponsoredListingPrice is number && data.sponsoredListingPrice >= 0))
+        && (!('cancellationPolicySummary' in data) || isBoundedString(data.cancellationPolicySummary, 0, 3000))
+        && (!('refundPolicySummary' in data) || isBoundedString(data.refundPolicySummary, 0, 3000))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'email', 'phone', 'type', 'subject',
+          'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'email', 'phone', 'type', 'subject',
+          'message', 'bookingId', 'status', 'adminResponse', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isBoundedString(data.name, 2, 120)
+        && isBoundedString(data.email, 3, 200)
+        && isBoundedString(data.phone, 7, 20)
+        && data.type in ['enquiry', 'complaint', 'support']
+        && isBoundedString(data.subject, 2, 200)
+        && isBoundedString(data.message, 2, 2000)
+        && (!('bookingId' in data) || isBoundedString(data.bookingId, 0, 128))
+        && data.status in ['open', 'in_review', 'resolved', 'closed']
+        && (!('adminResponse' in data) || isBoundedString(data.adminResponse, 0, 1500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['title', 'subtitle', 'ctaText', 'ctaLink', 'placement', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'subtitle', 'ctaText', 'ctaLink', 'placement', 'isActive', 'createdAt', 'updatedAt'])
+        && isBoundedString(data.title, 2, 140)
+        && isBoundedString(data.subtitle, 0, 300)
+        && isBoundedString(data.ctaText, 1, 60)
+        && isBoundedString(data.ctaLink, 1, 200)
+        && data.placement in ['home_banner', 'search_sidebar', 'plans_promo']
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Admin registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminRecord(incoming(), adminId)
+        && incoming().grantedAt == request.time;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // Users (PII strictly isolated to owner and admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().accountStatus == 'active'
+        && (
+          (isOwner(userId) && incoming().role in ['customer', 'vendor'])
+          || isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().role in ['customer', 'vendor']
+            && (existing().role != 'admin')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'role', 'state', 'city', 'pincode', 'language', 'favorites', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Vendors (Public storefront only when approved & active; owner & admin can access pending)
+    match /vendors/{vendorId} {
+      allow get: if isValidId(vendorId) && (
+        (existing().approvalStatus == 'approved' && existing().accountStatus == 'active')
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if (existing().approvalStatus == 'approved' && existing().accountStatus == 'active')
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(vendorId)
+        && isVerifiedUser()
+        && isValidVendorListing(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().approvalStatus == 'pending'
+        && incoming().accountStatus == 'active'
+        && incoming().isVerified == false
+        && incoming().isFeatured == false
+        && incoming().isSponsored == false
+        && incoming().planSlug == 'free'
+        && incoming().ratingAvg == 0
+        && incoming().reviewCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(vendorId)
+        && isVerifiedUser()
+        && isValidVendorListing(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && existing().accountStatus == 'active'
+            && incoming().approvalStatus == existing().approvalStatus
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().isVerified == existing().isVerified
+            && incoming().isFeatured == existing().isFeatured
+            && incoming().isSponsored == existing().isSponsored
+            && incoming().planSlug == existing().planSlug
+            && incoming().ratingAvg == existing().ratingAvg
+            && incoming().reviewCount == existing().reviewCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'businessName', 'vendorType', 'categorySlug', 'state',
+              'city', 'pincode', 'serviceAreas', 'serviceRadiusKm', 'description',
+              'experienceYears', 'startingPrice', 'services', 'portfolioImages',
+              'availabilityStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(vendorId) && isAdmin();
+
+      // Master Gate + PII Isolation for Vendor Private Details
+      match /private/{docId} {
+        allow get: if isValidId(vendorId) && docId == 'details' && (
+          isAdmin()
+          || (isSignedIn() && get(/databases/$(database)/documents/vendors/$(vendorId)).data.ownerId == request.auth.uid)
+        );
+        allow list: if false;
+        allow create, update: if isValidId(vendorId)
+          && docId == 'details'
+          && isVerifiedUser()
+          && isValidVendorPrivate(incoming())
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || (
+              incoming().ownerId == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/vendors/$(vendorId))
+              && getAfter(/databases/$(database)/documents/vendors/$(vendorId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow delete: if isValidId(vendorId) && isAdmin();
+      }
+    }
+
+    // Bookings (Scoped strictly to Customer, Vendor Owner, and Admin + Terminal State Lock)
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (
+        existing().customerId == request.auth.uid
+        || existing().vendorOwnerId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerId == request.auth.uid
+        || existing().vendorOwnerId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isValidId(bookingId)
+        && isVerifiedUser()
+        && isValidBooking(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().status == 'new_request'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vendors/$(incoming().vendorId))
+        && get(/databases/$(database)/documents/vendors/$(incoming().vendorId)).data.ownerId == incoming().vendorOwnerId;
+      allow update: if isValidId(bookingId)
+        && isVerifiedUser()
+        && isValidBooking(incoming())
+        && incoming().customerId == existing().customerId
+        && incoming().vendorId == existing().vendorId
+        && incoming().vendorOwnerId == existing().vendorOwnerId
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            !(existing().status in ['completed', 'cancelled'])
+            && (
+              (
+                existing().customerId == request.auth.uid
+                && incoming().status in ['awaiting_confirmation', 'cancelled']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'updatedAt'])
+              )
+              ||
+              (
+                existing().vendorOwnerId == request.auth.uid
+                && incoming().status in ['quotation_sent', 'confirmed', 'in_progress', 'completed', 'cancelled']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'quotedAmount', 'commissionAmount', 'vendorNotes', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // Enquiries (Scoped strictly to Customer, Vendor Owner, and Admin)
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isSignedIn() && (
+        existing().customerId == request.auth.uid
+        || existing().vendorOwnerId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerId == request.auth.uid
+        || existing().vendorOwnerId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isValidId(enquiryId)
+        && isVerifiedUser()
+        && isValidEnquiry(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vendors/$(incoming().vendorId))
+        && get(/databases/$(database)/documents/vendors/$(incoming().vendorId)).data.ownerId == incoming().vendorOwnerId;
+      allow update: if isValidId(enquiryId)
+        && isVerifiedUser()
+        && isValidEnquiry(incoming())
+        && incoming().customerId == existing().customerId
+        && incoming().vendorId == existing().vendorId
+        && incoming().vendorOwnerId == existing().vendorOwnerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().vendorOwnerId == request.auth.uid
+            && incoming().status in ['replied', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['vendorReply', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    // Reviews (Public read for published; create strictly after a completed booking owned by reviewer)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(reviewId)
+        && isVerifiedUser()
+        && isValidReview(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().isPublished == true
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.vendorId == incoming().vendorId
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'completed';
+      allow update: if isValidId(reviewId)
+        && isVerifiedUser()
+        && isValidReview(incoming())
+        && isAdmin();
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Payments (Users submit strictly in pending/under_verification; ONLY Admin can verify/approve/reject/refund)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(paymentId)
+        && isVerifiedUser()
+        && isValidPayment(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['pending', 'under_verification']
+        && incoming().verifiedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId)
+        && isVerifiedUser()
+        && isValidPayment(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // Subscriptions (Vendors may create Free Plan only; Paid plans strictly created/activated by Admin)
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && isSignedIn() && (existing().vendorOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().vendorOwnerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(subscriptionId)
+        && isVerifiedUser()
+        && isValidSubscription(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vendors/$(incoming().vendorId))
+        && (
+          isAdmin()
+          || (
+            incoming().vendorOwnerId == request.auth.uid
+            && incoming().planSlug == 'free'
+            && incoming().amountPaid == 0
+            && get(/databases/$(database)/documents/vendors/$(incoming().vendorId)).data.ownerId == request.auth.uid
+          )
+        );
+      allow update: if isValidId(subscriptionId)
+        && isVerifiedUser()
+        && isValidSubscription(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isValidId(subscriptionId) && isAdmin();
+    }
+
+    // Membership Plans (Active plans readable; Admin-only write)
+    match /plans/{planId} {
+      allow get: if isValidId(planId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create, update: if isValidId(planId)
+        && isAdmin()
+        && isValidPlan(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    // Platform Settings (Public single-doc get for support/QR/commissions; Admin-only write)
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'general' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId)
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // Complaints & Support Tickets (Scoped strictly to submitter and Admin)
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(complaintId)
+        && isVerifiedUser()
+        && isValidComplaint(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminResponse == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(complaintId)
+        && isVerifiedUser()
+        && isValidComplaint(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isValidId(complaintId) && isAdmin();
+    }
+
+    // Promotional Banners & Ads (Public read only if active; Admin write)
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+  }
+}

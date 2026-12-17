@@ -1,0 +1,6 @@
+{
+  "name": "EventMitra",
+  "description": "Your Event, Our Network – India's Event Planning & Vendor Marketplace. Find and book trusted caterers, photographers, decorators, venues, and event professionals across India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

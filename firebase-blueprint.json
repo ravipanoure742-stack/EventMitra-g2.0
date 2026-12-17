@@ -1,0 +1,390 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile for customers, vendors, and admins. Strictly isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "enum": ["customer", "vendor", "admin"] },
+        "state": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "language": { "type": "string", "maxLength": 10 },
+        "favorites": { "type": "array", "description": "Bounded list of up to 50 saved vendor IDs" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "VendorListing": {
+      "title": "VendorListing",
+      "description": "Public vendor storefront listing. Personal PII and documents are isolated in the private subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "vendorType": { "type": "string", "maxLength": 80 },
+        "categorySlug": { "type": "string", "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "state": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "serviceAreas": { "type": "array", "description": "Up to 20 cities or areas served" },
+        "serviceRadiusKm": { "type": "number" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "experienceYears": { "type": "number" },
+        "startingPrice": { "type": "number" },
+        "services": { "type": "array", "description": "Up to 25 offered service items" },
+        "portfolioImages": { "type": "array", "description": "Up to 15 image URLs" },
+        "availabilityStatus": { "type": "string", "enum": ["available", "limited", "booked"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "isVerified": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "isSponsored": { "type": "boolean" },
+        "planSlug": { "type": "string", "enum": ["free", "basic", "premium", "business"] },
+        "ratingAvg": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "businessName",
+        "vendorType",
+        "categorySlug",
+        "state",
+        "city",
+        "pincode",
+        "description",
+        "experienceYears",
+        "startingPrice",
+        "availabilityStatus",
+        "approvalStatus",
+        "accountStatus",
+        "isVerified",
+        "isFeatured",
+        "isSponsored",
+        "planSlug",
+        "ratingAvg",
+        "reviewCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VendorPrivateDetails": {
+      "title": "VendorPrivateDetails",
+      "description": "Isolated PII and verification documents for a vendor listing. Accessible only by vendor owner and admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "completeAddress": { "type": "string", "maxLength": 500 },
+        "businessDocumentUrl": { "type": "string", "maxLength": 150000 },
+        "documentType": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "mobile", "email", "completeAddress", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer-to-vendor booking record with 7-step lifecycle and commission tracking.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "customerEmail": { "type": "string", "maxLength": 200 },
+        "vendorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "categorySlug": { "type": "string", "maxLength": 80 },
+        "eventType": { "type": "string", "maxLength": 100 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "eventState": { "type": "string", "maxLength": 80 },
+        "eventCity": { "type": "string", "maxLength": 80 },
+        "eventPincode": { "type": "string", "maxLength": 10 },
+        "eventAddress": { "type": "string", "maxLength": 400 },
+        "guestCount": { "type": "number" },
+        "budgetAmount": { "type": "number" },
+        "quotedAmount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["new_request", "quotation_sent", "awaiting_confirmation", "confirmed", "in_progress", "completed", "cancelled"]
+        },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "vendorNotes": { "type": "string", "maxLength": 1500 },
+        "cancellationReason": { "type": "string", "maxLength": 500 },
+        "invoiceNumber": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerId",
+        "customerName",
+        "customerPhone",
+        "vendorId",
+        "vendorOwnerId",
+        "vendorName",
+        "categorySlug",
+        "eventType",
+        "eventDate",
+        "eventState",
+        "eventCity",
+        "eventPincode",
+        "guestCount",
+        "budgetAmount",
+        "quotedAmount",
+        "commissionRate",
+        "commissionAmount",
+        "status",
+        "invoiceNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Direct customer enquiry or quotation request to a vendor.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "vendorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "eventCity": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "vendorReply": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "replied", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "customerName", "customerPhone", "vendorId", "vendorOwnerId", "vendorName", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer rating and review submitted strictly after a completed booking.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "vendorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1200 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "customerName", "vendorId", "bookingId", "rating", "comment", "isPublished", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Manual UPI or Razorpay payment transaction requiring admin or server signature verification before activation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "enum": ["subscription", "booking_advance", "featured_promotion", "sponsored_listing", "lead_pack"] },
+        "planSlug": { "type": "string", "maxLength": 40 },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly", "one_time"] },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "method": { "type": "string", "enum": ["manual_upi", "razorpay"] },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "screenshotUrl": { "type": "string", "maxLength": 150000 },
+        "razorpayOrderId": { "type": "string", "maxLength": 120 },
+        "razorpayPaymentId": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "under_verification", "successful", "failed", "rejected", "refunded"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "purpose", "billingCycle", "amount", "currency", "method", "status", "createdAt", "updatedAt"]
+    },
+    "SubscriptionRecord": {
+      "title": "SubscriptionRecord",
+      "description": "Vendor membership subscription with expiry tracking.",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planSlug": { "type": "string", "enum": ["free", "basic", "premium", "business"] },
+        "planName": { "type": "string", "maxLength": 80 },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly", "lifetime"] },
+        "amountPaid": { "type": "number" },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "active", "expired", "cancelled"] },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorId", "vendorOwnerId", "planSlug", "planName", "billingCycle", "amountPaid", "status", "startDate", "expiryDate", "createdAt", "updatedAt"]
+    },
+    "MembershipPlan": {
+      "title": "MembershipPlan",
+      "description": "Admin-configurable vendor membership plan definition.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "enum": ["free", "basic", "premium", "business"] },
+        "name": { "type": "string", "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "monthlyPrice": { "type": "number" },
+        "yearlyPrice": { "type": "number" },
+        "priceConfigured": { "type": "boolean" },
+        "maxServices": { "type": "number" },
+        "maxPhotos": { "type": "number" },
+        "searchPriority": { "type": "number" },
+        "featuredBadge": { "type": "boolean" },
+        "analyticsAccess": { "type": "boolean" },
+        "prioritySupport": { "type": "boolean" },
+        "features": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "monthlyPrice", "yearlyPrice", "priceConfigured", "maxServices", "maxPhotos", "isActive", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Admin-configurable platform settings including commissions, PhonePe QR image URL, and policies.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 80 },
+        "supportPhone": { "type": "string", "maxLength": 20 },
+        "supportEmail": { "type": "string", "maxLength": 200 },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "upiName": { "type": "string", "maxLength": 120 },
+        "phonePeQrUrl": { "type": "string", "maxLength": 150000 },
+        "commissionEnabled": { "type": "boolean" },
+        "defaultCommissionRate": { "type": "number" },
+        "categoryCommissions": { "type": "object" },
+        "paidLeadsEnabled": { "type": "boolean" },
+        "featuredPromoPrice": { "type": "number" },
+        "sponsoredListingPrice": { "type": "number" },
+        "cancellationPolicySummary": { "type": "string", "maxLength": 3000 },
+        "refundPolicySummary": { "type": "string", "maxLength": 3000 },
+        "customCategories": { "type": "array" },
+        "customCities": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Customer complaint, support ticket, or general contact enquiry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "type": { "type": "string", "enum": ["enquiry", "complaint", "support"] },
+        "subject": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved", "closed"] },
+        "adminResponse": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "phone", "type", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Admin-managed promotional banners and marketplace advertisements.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "ctaText": { "type": "string", "maxLength": 60 },
+        "ctaLink": { "type": "string", "maxLength": 200 },
+        "placement": { "type": "string", "enum": ["home_banner", "search_sidebar", "plans_promo"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "ctaText", "ctaLink", "placement", "isActive", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with PII isolation."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator registry."
+    },
+    "/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/VendorListing" },
+      "description": "Publicly discoverable approved vendor listings."
+    },
+    "/vendors/{vendorId}/private/details": {
+      "schema": { "$ref": "#/entities/VendorPrivateDetails" },
+      "description": "Isolated vendor owner PII and verification documents."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer-vendor booking lifecycle records."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Direct enquiries and quotation requests."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Verified post-booking vendor reviews."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Manual PhonePe UPI and Razorpay gateway payment records."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRecord" },
+      "description": "Vendor membership subscriptions and expiry dates."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/MembershipPlan" },
+      "description": "Admin-configurable membership plans."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform configuration, commissions, PhonePe QR URL, and policies."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Customer complaints, support tickets, and contact messages."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Promotional banners and marketplace ads."
+    }
+  }
+}
